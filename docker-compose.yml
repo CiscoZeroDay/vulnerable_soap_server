@@ -1,0 +1,54 @@
+# ============================================================
+#  APISec Lab — Vulnerable SOAP Server
+#  NE PAS EXPOSER SUR INTERNET
+# ============================================================
+
+services:
+  vulnerable-soap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: apisec/vulnerable-soap-server:latest
+    container_name: apisec-soap-server
+    ports:
+      - "127.0.0.1:7777:8080"
+    environment:
+      - PORT=8080
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 8s
+    networks:
+      - apisec-net
+
+  # Listener OOB pour Blind XXE (SOAP-004)
+  oob-listener:
+    image: python:3.11-slim
+    container_name: apisec-oob-listener
+    command: >
+      python -c "
+      from http.server import HTTPServer, BaseHTTPRequestHandler;
+      import logging;
+      logging.basicConfig(level=logging.INFO, format='%(asctime)s [OOB] %(message)s');
+      class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+          logging.getLogger().warning('OOB HIT: ' + self.path);
+          self.send_response(200);
+          self.end_headers();
+          self.wfile.write(b'OOB received')
+        def log_message(self, fmt, *args): pass
+      HTTPServer(('0.0.0.0', 9090), H).serve_forever()
+      "
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks:
+      - apisec-net
+
+networks:
+  apisec-net:
+    driver: bridge
+    name: apisec-network
